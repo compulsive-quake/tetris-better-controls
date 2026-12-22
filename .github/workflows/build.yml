@@ -39,7 +39,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: tetris-better-${{ github.sha }}
+          name: tetris-better-controls-${{ github.sha }}
           path: build/
 
       - name: Attest build provenance

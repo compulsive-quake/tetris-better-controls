@@ -1,6 +1,6 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="tetris-better icon"></p>
+<p align="center"><img src="docs/icon.png" width="128" alt="tetris-better-controls icon"></p>
 
-# tetris-better
+# tetris-better-controls
 
 A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
 **Options & Data → Options → Gamepad Controls**, with an editor to create them.
@@ -38,7 +38,7 @@ Button names are Xbox (XInput) names. X is the left face button.
 ## Install
 
 1. Download `dinput8.dll` and `tetris_better_editor.exe` from the latest
-   [release](https://github.com/compulsive-quake/tetris-better/releases/latest).
+   [release](https://github.com/compulsive-quake/tetris-better-controls/releases/latest).
 2. Copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`
    (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
 3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls.
@@ -53,7 +53,8 @@ on anyone's PC. Each release lists:
 
 - **Build attestations.** They prove a file came from this repo's build. With the
   [GitHub CLI](https://cli.github.com/):
-  `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better`
+  `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better-controls`
+  (for v1.1.2 and earlier, use `--repo compulsive-quake/tetris-better`: they were signed before this repo was renamed)
 - **VirusTotal scans** of both files.
 - **SHA-256 checksums.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
 
@@ -71,7 +72,7 @@ Protection history, or build it yourself.
 
 ## Custom profiles
 
-![tetris-better profile editor](docs/editor.png)
+![tetris-better-controls profile editor](docs/editor.png)
 
 Run `tetris_better_editor.exe` (it can live anywhere). It finds the game through Steam, or use
 **Browse...** to point it at the game folder.
@@ -119,8 +120,8 @@ fetches a self-contained Zig C compiler into `tools\`. To run the result you nee
 version of Puyo Puyo Tetris 2 (the mod targets its current patch, 1.34).
 
 ```powershell
-gh repo clone compulsive-quake/tetris-better    # or git clone
-cd tetris-better
+gh repo clone compulsive-quake/tetris-better-controls    # or git clone
+cd tetris-better-controls
 powershell -ExecutionPolicy Bypass -File setup.ps1   # once: downloads Zig 0.17.1 (checksum-verified) into tools\
 powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll, build\tetris_better_editor.exe
 ```
