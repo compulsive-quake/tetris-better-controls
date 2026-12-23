@@ -1,14 +1,16 @@
-// What the parts of dinput8.dll share.
+// What the parts of the mod share.
 #pragma once
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
 #include "profiles.h"
 
-// tetris_better.cpp
+// controls.cpp
 extern uint8_t *g_base;         // where PuyoPuyoTetris2.exe is loaded
 extern wchar_t g_dir[MAX_PATH]; // the game folder, with a trailing backslash
 #define RVA(x) (g_base + (x))
+bool code_is(uint32_t rva, const void *bytes, int n); // the game's original code?
+bool hook(uint32_t rva, int steal, void *detour, void **next); // both through the mod loader, see tetris_better.h
 void logf(const char *fmt, ...);
 void profiles_current(ProfileSet *out);
 int profiles_commit(const ProfileSet *set); // writes the file and uses the new set at once; 0 = could not write
@@ -25,7 +27,9 @@ void menu_mouse(float x, float y, MouseEvent what); // 1920x1080 units
 void menu_key(int vk, wchar_t ch, bool repeat); // a key went down; ch = the character it types or 0
 
 // overlay.cpp: shows the menu on top of the game and reads the devices
+struct IDXGISwapChain;
 bool overlay_install();
+void overlay_present(IDXGISwapChain *sc);
 bool overlay_ok();                       // installed, and drawing has not failed
 uint32_t input_pads(uint32_t *sticks);   // BTN_* and NAV_* bits held on any pad; stick directions separately
 bool input_idle();                       // no pad button and no key is down

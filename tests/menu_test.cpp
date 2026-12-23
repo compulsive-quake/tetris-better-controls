@@ -24,6 +24,8 @@ bool input_idle() { return !g_pads && !g_stick; }
 bool input_is_pad() { return g_is_pad; }
 bool overlay_ok() { return g_ok; }
 bool overlay_install() { return true; }
+bool code_is(uint32_t, const void *, int) { return true; }
+bool hook(uint32_t, int, void *, void **) { return true; }
 
 static uint8_t g_options[0x600], g_tab[0x158];
 static int g_rows[8] = {0, 0, 0, 0, 9, 18, 9, 0};

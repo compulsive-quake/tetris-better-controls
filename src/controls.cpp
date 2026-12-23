@@ -1,109 +1,35 @@
-// tetris-better-controls: custom gamepad control presets for Puyo Puyo Tetris 2 (Steam, patch 1.34).
+// Custom gamepad presets for Puyo Puyo Tetris 2 (Steam, patch 1.34), a mod for the Tetris Better mod loader.
 //
-// Up to 7 custom presets are kept in tetris_better_profiles.ini in the game folder. They appear after
-// "One-Hand" in Options > Gamepad Controls and in the per-player Controls setting on character select.
+// Up to 7 custom presets are kept in controls.ini in the mod's folder. They appear after "One-Hand" in
+// Options > Gamepad Controls and in the per-player Controls setting on character select.
 // The menu in Options (menu.cpp) edits them; the file is also re-read whenever it changes.
 // Without a file, a single built-in preset "X Hard Drop" is provided.
-//
-// Built as a proxy dinput8.dll placed next to PuyoPuyoTetris2.exe. The exe is protected by
-// SteamStub, so its code is only decrypted after our DllMain runs: a worker thread waits for the
-// expected bytes to appear, verifies every patch site, and only then installs the hooks.
 // See NOTES.md for how each address was found.
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <stdint.h>
+#include "mod.h"
+#include "tetris_better.h"
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
-#include <wchar.h>
-#include "mod.h"
 
-// ---------------------------------------------------------------------------------------------
-// Logging
-// ---------------------------------------------------------------------------------------------
-
-static CRITICAL_SECTION g_log_cs;
-wchar_t g_dir[MAX_PATH];                  // folder of this DLL (= game folder), with trailing '\'
-static wchar_t g_log_path[MAX_PATH + 32];
-static wchar_t g_profiles_path[MAX_PATH + 32];
+static const TbApi *g_tb;
+uint8_t *g_base;
+wchar_t g_dir[MAX_PATH];
+static wchar_t g_ini[MAX_PATH + 32];
 
 void logf(const char *fmt, ...) {
-    char buf[1024];
+    char b[1024];
     va_list ap;
     va_start(ap, fmt);
-    int n = vsnprintf(buf, sizeof buf - 2, fmt, ap);
+    vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
-    if (n < 0) return;
-    if (n > (int)sizeof buf - 2) n = (int)sizeof buf - 2;
-    buf[n++] = '\r';
-    buf[n++] = '\n';
-    EnterCriticalSection(&g_log_cs);
-    HANDLE h = CreateFileW(g_log_path, FILE_APPEND_DATA, FILE_SHARE_READ, NULL, OPEN_ALWAYS,
-                           FILE_ATTRIBUTE_NORMAL, NULL);
-    if (h != INVALID_HANDLE_VALUE) {
-        DWORD w;
-        WriteFile(h, buf, (DWORD)n, &w, NULL);
-        CloseHandle(h);
-    }
-    LeaveCriticalSection(&g_log_cs);
+    g_tb->log(g_tb, b);
 }
-
-// ---------------------------------------------------------------------------------------------
-// dinput8.dll proxy exports (forwarded to the real system DLL)
-// ---------------------------------------------------------------------------------------------
-
-static HMODULE g_real_dinput8;
-
-static FARPROC real_proc(const char *name) {
-    if (!g_real_dinput8) {
-        wchar_t path[MAX_PATH];
-        UINT n = GetSystemDirectoryW(path, MAX_PATH);
-        if (n == 0 || n > MAX_PATH - 16) return NULL;
-        wcscat(path, L"\\dinput8.dll");
-        g_real_dinput8 = LoadLibraryW(path);
-        if (!g_real_dinput8) return NULL;
-    }
-    return GetProcAddress(g_real_dinput8, name);
-}
-
-typedef HRESULT(WINAPI *DirectInput8Create_t)(HINSTANCE, DWORD, const void *, void **, void *);
-typedef HRESULT(WINAPI *DllGetClassObject_t)(const void *, const void *, void **);
-typedef HRESULT(WINAPI *HresultVoid_t)(void);
-typedef const void *(WINAPI *GetdfDIJoystick_t)(void);
-
-extern "C" {
-HRESULT WINAPI proxy_DirectInput8Create(HINSTANCE inst, DWORD ver, const void *riid, void **out, void *outer) {
-    DirectInput8Create_t f = (DirectInput8Create_t)real_proc("DirectInput8Create");
-    return f ? f(inst, ver, riid, out, outer) : E_FAIL;
-}
-HRESULT WINAPI proxy_DllCanUnloadNow(void) {
-    HresultVoid_t f = (HresultVoid_t)real_proc("DllCanUnloadNow");
-    return f ? f() : S_FALSE;
-}
-HRESULT WINAPI proxy_DllGetClassObject(const void *clsid, const void *iid, void **out) {
-    DllGetClassObject_t f = (DllGetClassObject_t)real_proc("DllGetClassObject");
-    return f ? f(clsid, iid, out) : E_FAIL;
-}
-HRESULT WINAPI proxy_DllRegisterServer(void) {
-    HresultVoid_t f = (HresultVoid_t)real_proc("DllRegisterServer");
-    return f ? f() : E_FAIL;
-}
-HRESULT WINAPI proxy_DllUnregisterServer(void) {
-    HresultVoid_t f = (HresultVoid_t)real_proc("DllUnregisterServer");
-    return f ? f() : E_FAIL;
-}
-const void *WINAPI proxy_GetdfDIJoystick(void) {
-    GetdfDIJoystick_t f = (GetdfDIJoystick_t)real_proc("GetdfDIJoystick");
-    return f ? f() : NULL;
-}
-} // extern "C"
+bool code_is(uint32_t rva, const void *bytes, int n) { return g_tb->original(rva, bytes, n); }
+bool hook(uint32_t rva, int steal, void *detour, void **next) { return g_tb->hook(rva, steal, detour, next); }
 
 // ---------------------------------------------------------------------------------------------
 // Game addresses (RVAs into PuyoPuyoTetris2.exe, Steam build "patch1_34")
 // ---------------------------------------------------------------------------------------------
-
-uint8_t *g_base;
 
 enum {
     RVA_GET_KEY_MASK      = 0x0b8850, // u32 (this, preset, action, dirmask): reads rfl key_config
@@ -399,95 +325,43 @@ static const uint32_t *hk_SkillGlyphs(int preset, int device) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Patching
+// Set-up
 // ---------------------------------------------------------------------------------------------
 
-typedef struct {
-    const char *name;
-    uint32_t rva;
-    const char *expect_hex; // bytes that must be present before patching
-    int steal;              // prologue bytes relocated into a trampoline (0 = replace function)
-    void *detour;
-    void **orig;
-} Hook;
-
-static Hook g_hooks[] = {
-    {"GetKeyMask", RVA_GET_KEY_MASK, "48895c240848896c2410488974241848", 15, (void *)hk_GetKeyMask, (void **)&orig_GetKeyMask},
-    {"TextLookup", RVA_TEXT_LOOKUP, "488bc1488b0d4639ab014885c9740b44", 0, (void *)hk_TextLookup, NULL},
-    {"KcDiagram", RVA_KC_DIAGRAM, "48895c24104889742418574883ec50488bd9488b", 15, (void *)hk_KcDiagram, (void **)&orig_KcDiagram},
-    {"KcAnim", RVA_KC_ANIM, "48895c240848896c2410488974241848897c2420", 15, (void *)hk_KcAnim, (void **)&orig_KcAnim},
-    {"KcName", RVA_KC_NAME, "48895c240848896c24104889742418574881ecc0", 15, (void *)hk_KcName, (void **)&orig_KcName},
-    {"KcHelp", RVA_KC_HELP, "48895c24084889742410574881ecc0000000488b", 18, (void *)hk_KcHelp, (void **)&orig_KcHelp},
-    {"KcAnimIndex", RVA_KC_ANIM_INDEX, "8b0283c0f783f8087743488d154f76e1", 0, (void *)hk_KcAnimIndex, NULL},
-    {"SkillGlyphs", RVA_SKILL_GLYPHS, "83f9097d278d42f983f8014863c1488d", 0, (void *)hk_SkillGlyphs, NULL},
+// `steal`: see tetris_better.h. The three without `next` are replaced: their moved code holds rip-relative addresses
+// or jumps, so it must never run.
+static void *g_replaced;
+static const struct { uint32_t rva; int steal; const char *code; int n; void *detour, **next; } HOOKS[] = {
+#define CODE(s) s, sizeof s - 1
+    {RVA_GET_KEY_MASK, 15, CODE("\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48"), (void *)hk_GetKeyMask, (void **)&orig_GetKeyMask},
+    {RVA_KC_DIAGRAM, 15, CODE("\x48\x89\x5c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x83\xec\x50\x48\x8b\xd9\x48\x8b"), (void *)hk_KcDiagram, (void **)&orig_KcDiagram},
+    {RVA_KC_ANIM, 15, CODE("\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x48\x89\x7c\x24\x20"), (void *)hk_KcAnim, (void **)&orig_KcAnim},
+    {RVA_KC_NAME, 15, CODE("\x48\x89\x5c\x24\x08\x48\x89\x6c\x24\x10\x48\x89\x74\x24\x18\x57\x48\x81\xec\xc0"), (void *)hk_KcName, (void **)&orig_KcName},
+    {RVA_KC_HELP, 18, CODE("\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x81\xec\xc0\x00\x00\x00\x48\x8b"), (void *)hk_KcHelp, (void **)&orig_KcHelp},
+    {RVA_TEXT_LOOKUP, 10, CODE("\x48\x8b\xc1\x48\x8b\x0d\x46\x39\xab\x01\x48\x85\xc9\x74\x0b\x44"), (void *)hk_TextLookup, &g_replaced},
+    {RVA_KC_ANIM_INDEX, 5, CODE("\x8b\x02\x83\xc0\xf7\x83\xf8\x08\x77\x43\x48\x8d\x15\x4f\x76\xe1"), (void *)hk_KcAnimIndex, &g_replaced},
+    {RVA_SKILL_GLYPHS, 5, CODE("\x83\xf9\x09\x7d\x27\x8d\x42\xf9\x83\xf8\x01\x48\x63\xc1\x48\x8d"), (void *)hk_SkillGlyphs, &g_replaced},
 };
 
 // Character select's per-player "Controls" picker (used by every player in local multiplayer):
 //   2e24f1: b0 08        mov al, 8      (below 0 -> last preset)
 //   2e24fa: 83 fa 08     cmp edx, 8     (above last preset -> 0)
-// The two immediates are set to the last preset index (8 + number of custom profiles).
-#define PICKER_EXPECT "b008eb0b33c90fb6c283fa08"
-#define PICKER_IMM1 1
-#define PICKER_IMM2 11
+// Both numbers are set to the last preset index (8 + number of custom presets).
+static const char PICKER[] = "\xb0\x08\xeb\x0b\x33\xc9\x0f\xb6\xc2\x83\xfa\x08";
 
-static int hexval(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    return -1;
-}
-
-static int bytes_match(const uint8_t *p, const char *hex) {
-    for (size_t i = 0; hex[2 * i]; i++) {
-        int b = (hexval(hex[2 * i]) << 4) | hexval(hex[2 * i + 1]);
-        if (p[i] != (uint8_t)b) return 0;
-    }
-    return 1;
-}
-
-static void write_abs_jmp(uint8_t *at, const void *target) {
-    at[0] = 0xFF; at[1] = 0x25;          // jmp qword ptr [rip+0]
-    memset(at + 2, 0, 4);
-    memcpy(at + 6, &target, 8);
-}
-
-static int install_hook(Hook *h) {
-    uint8_t *site = RVA(h->rva);
-    if (h->steal) {
-        uint8_t *tramp = (uint8_t *)VirtualAlloc(NULL, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
-        if (!tramp) return 0;
-        memcpy(tramp, site, (size_t)h->steal);
-        write_abs_jmp(tramp + h->steal, site + h->steal);
-        FlushInstructionCache(GetCurrentProcess(), tramp, 64);
-        *h->orig = tramp;
-    }
-    DWORD old;
-    int len = h->steal > 14 ? h->steal : 14;
-    if (!VirtualProtect(site, (SIZE_T)len, PAGE_EXECUTE_READWRITE, &old)) return 0;
-    write_abs_jmp(site, h->detour);
-    for (int i = 14; i < len; i++) site[i] = 0xCC;
-    VirtualProtect(site, (SIZE_T)len, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), site, (SIZE_T)len);
-    return 1;
-}
-
-static int all_sites_ready(void) {
-    for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
-        if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex)) return 0;
-    return bytes_match(RVA(RVA_PLAYER_PICKER), PICKER_EXPECT);
+static bool known_game() {
+    for (auto &h : HOOKS) if (!code_is(h.rva, h.code, h.n)) { logf("unexpected code at %x", h.rva); return false; }
+    if (!code_is(RVA_PLAYER_PICKER, PICKER, sizeof PICKER - 1)) { logf("unexpected code at %x", RVA_PLAYER_PICKER); return false; }
+    const int32_t *row = (const int32_t *)RVA(RVA_PRESET_ROW + 0x10); // {min, max, cur}
+    return row[0] == ROW_FIRST_VALUE && row[1] == ROW_FIRST_VALUE + PRESET_COUNT_ORIG - 1;
 }
 
 // Makes the Options selector and the character-select picker cover `count` custom presets.
 static void apply_preset_count(int count) {
-    int last = PRESET_COUNT_ORIG - 1 + count;
+    uint8_t last = (uint8_t)(PRESET_COUNT_ORIG - 1 + count);
     ((int32_t *)RVA(RVA_PRESET_ROW + 0x10))[1] = ROW_FIRST_VALUE + last; // row max
-    uint8_t *site = RVA(RVA_PLAYER_PICKER);
-    DWORD old;
-    if (VirtualProtect(site, 12, PAGE_EXECUTE_READWRITE, &old)) {
-        site[PICKER_IMM1] = (uint8_t)last;
-        site[PICKER_IMM2] = (uint8_t)last;
-        VirtualProtect(site, 12, old, &old);
-        FlushInstructionCache(GetCurrentProcess(), site, 12);
-    }
+    g_tb->patch(RVA_PLAYER_PICKER + 1, &last, 1);
+    g_tb->patch(RVA_PLAYER_PICKER + 11, &last, 1);
 }
 
 static int publish(const ProfileSet *set) {
@@ -501,23 +375,23 @@ static int publish(const ProfileSet *set) {
 static void file_stamp(FILETIME *ft) {
     WIN32_FILE_ATTRIBUTE_DATA d;
     memset(ft, 0, sizeof *ft);
-    if (GetFileAttributesExW(g_profiles_path, GetFileExInfoStandard, &d)) *ft = d.ftLastWriteTime;
+    if (GetFileAttributesExW(g_ini, GetFileExInfoStandard, &d)) *ft = d.ftLastWriteTime;
 }
 
 // Reads the profiles file (or the built-in default) and publishes it.
 static void load_profiles(void) {
     ProfileSet set;
-    int r = profiles_load_file(g_profiles_path, &set);
+    int r = profiles_load_file(g_ini, &set);
     if (r == 0) {
         memset(&set, 0, sizeof set);
         set.count = 1;
         profile_init_x_hard_drop(&set.p[0]);
-        logf("no %ls: using built-in \"X Hard Drop\"", PROFILES_FILE_NAME);
+        logf("no controls.ini: using built-in \"X Hard Drop\"");
     } else if (r < 0) {
-        logf("could not read %ls; keeping current profiles", PROFILES_FILE_NAME);
+        logf("could not read controls.ini; keeping current presets");
         return;
     } else {
-        logf("loaded %d custom profile(s)", set.count);
+        logf("%d custom preset(s)", set.count);
     }
     publish(&set);
 }
@@ -531,51 +405,16 @@ void profiles_current(ProfileSet *out) {
 
 int profiles_commit(const ProfileSet *set) {
     EnterCriticalSection(&g_load_cs);
-    int ok = profiles_save_file(g_profiles_path, set);
+    int ok = profiles_save_file(g_ini, set);
     if (ok) file_stamp(&g_stamp); // our own change: nothing to re-read
-    else logf("could not write %ls (error %lu)", PROFILES_FILE_NAME, GetLastError());
+    else logf("could not write controls.ini (error %lu)", GetLastError());
     publish(set);
     LeaveCriticalSection(&g_load_cs);
     return ok;
 }
 
-static DWORD WINAPI patch_thread(void *arg) {
-    (void)arg;
-    // SteamStub decrypts .text after DLL initialisation; wait for the real code.
-    DWORD start = GetTickCount();
-    while (!all_sites_ready()) {
-        if (GetTickCount() - start > 60000) {
-            for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++)
-                if (!bytes_match(RVA(g_hooks[i].rva), g_hooks[i].expect_hex))
-                    logf("site %s (rva 0x%x) does not match", g_hooks[i].name, g_hooks[i].rva);
-            if (!bytes_match(RVA(RVA_PLAYER_PICKER), PICKER_EXPECT))
-                logf("site PlayerPicker (rva 0x%x) does not match", RVA_PLAYER_PICKER);
-            logf("unsupported game version: mod disabled, nothing was patched");
-            return 0;
-        }
-        Sleep(1);
-    }
-
-    int32_t *row = (int32_t *)RVA(RVA_PRESET_ROW + 0x10); // {min, max, cur}
-    if (row[0] != ROW_FIRST_VALUE || row[1] != ROW_FIRST_VALUE + PRESET_COUNT_ORIG - 1) {
-        logf("preset row descriptor unexpected (%d..%d): mod disabled", row[0], row[1]);
-        return 0;
-    }
-
-    file_stamp(&g_stamp);
-    load_profiles();
-
-    for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++) {
-        if (!install_hook(&g_hooks[i])) {
-            logf("failed to install hook %s", g_hooks[i].name);
-            return 0;
-        }
-    }
-    logf("installed (%u ms after load)", (unsigned)(GetTickCount() - start));
-
-    if (!menu_install()) logf("the preset menu is not available; the presets themselves work");
-
-    // Pick up edits made to the file by hand while the game runs.
+// Picks up edits made to the file by hand while the game runs.
+static DWORD WINAPI watch_file(void *) {
     for (;;) {
         Sleep(1000);
         FILETIME now;
@@ -590,26 +429,30 @@ static DWORD WINAPI patch_thread(void *arg) {
     }
 }
 
-extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
-    (void)reserved;
-    if (reason == DLL_PROCESS_ATTACH) {
-        DisableThreadLibraryCalls(inst);
-        InitializeCriticalSection(&g_log_cs);
-        InitializeCriticalSection(&g_text_cs);
-        InitializeCriticalSection(&g_load_cs);
-        g_base = (uint8_t *)GetModuleHandleW(NULL);
-        DWORD n = GetModuleFileNameW(inst, g_dir, MAX_PATH);
-        wchar_t *slash = (n && n < MAX_PATH) ? wcsrchr(g_dir, L'\\') : NULL;
-        if (slash) slash[1] = 0;
-        else g_dir[0] = 0;
-        wcscpy(g_log_path, g_dir);
-        wcscat(g_log_path, L"tetris_better.log");
-        wcscpy(g_profiles_path, g_dir);
-        wcscat(g_profiles_path, PROFILES_FILE_NAME);
-        DeleteFileW(g_log_path);
-        logf("tetris-better-controls loaded, exe base %p", (void *)g_base);
-        HANDLE t = CreateThread(NULL, 0, patch_thread, NULL, 0, NULL);
-        if (t) CloseHandle(t);
-    }
-    return TRUE;
+static bool old_version_there() { // up to 1.x this mod was a dinput8.dll next to the game, which changes the same places
+    wchar_t p[MAX_PATH + 16];
+    swprintf(p, MAX_PATH + 16, L"%lsdinput8.dll", g_dir);
+    return GetModuleHandleW(p) != nullptr;
+}
+
+TB_EXPORT const char *tb_mod_init(const TbApi *tb, TbMod *mod) {
+    if (wcslen(tb->game_dir) >= MAX_PATH || wcslen(tb->mod_dir) >= MAX_PATH - 16) return "The path of the game folder is too long.";
+    g_tb = tb;
+    g_base = tb->base;
+    wcscpy(g_dir, tb->game_dir);
+    if (!known_game())
+        return old_version_there() ? "The old version is still there: delete dinput8.dll from the game folder." : "This version of the game is not supported.";
+    InitializeCriticalSection(&g_text_cs);
+    InitializeCriticalSection(&g_load_cs);
+    swprintf(g_ini, MAX_PATH + 32, L"%lscontrols.ini", tb->mod_dir);
+    wchar_t was[MAX_PATH + 32];
+    swprintf(was, MAX_PATH + 32, L"%lstetris_better_profiles.ini", g_dir); // where 1.x kept them
+    if (CopyFileW(was, g_ini, TRUE)) logf("took over the presets of the old version");
+    file_stamp(&g_stamp);
+    load_profiles();
+    for (auto &h : HOOKS) if (!hook(h.rva, h.steal, h.detour, h.next)) return "Another mod changes the same part of the game.";
+    if (menu_install()) mod->present = overlay_present;
+    else logf("the preset menu is not available; the presets themselves work");
+    if (HANDLE t = CreateThread(nullptr, 0, watch_file, nullptr, 0, nullptr)) CloseHandle(t);
+    return nullptr;
 }

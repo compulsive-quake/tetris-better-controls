@@ -9,7 +9,6 @@
 
 enum {
     RVA_OPTIONS_UPDATE = 0x1e0940,        // MydataOptionObj: void (this, float dt), every frame
-    RVA_OPTIONS_UPDATE_SLOT = 0x814e48,   // its place in the vtable
     RVA_KEYCONFIG_VTABLE = 0x816b00,      // MydataOption_KeyConfigTab
     RVA_KEYCONFIG_REFRESH = 0x1ead90,     // void (tab): name, help and diagram of the chosen preset
     RVA_KEYCONFIG_SAVE = 0x1e90f0,        // void (tab): stores the chosen preset
@@ -735,16 +734,11 @@ static void hk_update(void *options, float dt) { if (tick((uint8_t *)options)) o
 
 bool menu_install() {
     InitializeCriticalSection(&g_cs);
-    void **slot = (void **)RVA(RVA_OPTIONS_UPDATE_SLOT);
-    if (*slot != RVA(RVA_OPTIONS_UPDATE)) { logf("the Options screen is not the one this mod knows"); return false; }
-    if (!overlay_install()) return false;
-    orig_update = (decltype(orig_update))*slot;
-    DWORD old;
-    VirtualProtect(slot, 8, PAGE_READWRITE, &old);
-    InterlockedExchangePointer(slot, (void *)hk_update);
-    VirtualProtect(slot, 8, old, &old);
-    logf("preset menu installed");
-    return true;
+    if (!code_is(RVA_OPTIONS_UPDATE, "\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x57\x48\x81\xec\x80\x00\x00\x00\x8b\x81\xcc\x01\x00\x00", 24)) {
+        logf("the Options screen is not the one this mod knows");
+        return false;
+    }
+    return overlay_install() && hook(RVA_OPTIONS_UPDATE, 18, (void *)hk_update, (void **)&orig_update);
 }
 
 #ifdef MENU_TEST // tests/menu_test.cpp looks at the screens and drives the menu without the game

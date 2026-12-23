@@ -1,6 +1,6 @@
-// Shows the preset menu on top of the game (Direct3D 11, just before Present) and reads pads, keyboard and mouse where
-// they enter the process, so that they can be withheld from the game while the menu is open.
-// Made to run next to other mods that do the same, such as Championship: every replaced pointer calls the previous one.
+// Shows the preset menu on top of the game and reads pads, keyboard and mouse for it. The mod loader's buttons() has no
+// triggers and no typed text, so the raw input is taken here, in front of the loader, and withheld from both while the menu
+// is open. That is also why the mod does not set wants_input: the loader would then empty the pads before we see them.
 #include "mod.h"
 #include "canvas.h" // the canvas
 #include <d3d11_1.h>
@@ -77,7 +77,9 @@ static bool gpu_init(ID3D11Device *dev) {
 static volatile bool g_broken = true; // not installed yet, or drawing failed: the menu must not take input nobody can see the effect of
 bool overlay_ok() { return !g_broken; }
 
-static void present(IDXGISwapChain *sc) {
+static void input_window(IDXGISwapChain *sc);
+void overlay_present(IDXGISwapChain *sc) {
+    input_window(sc);
     if (g_broken || !menu_visible()) return;
     ID3D11Texture2D *bb = nullptr;
     ID3D11Device *dev = nullptr;
@@ -216,18 +218,11 @@ static LRESULT CALLBACK hk_WndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return CallWindowProcW(orig_WndProc, h, m, w, l);
 }
 
-// The game's only call of Present is in a virtual function of its renderer. That one is replaced instead of Present itself:
-// Steam's overlay and other mods all change Present, and one more in that chain made Steam's overlay call itself forever.
-static bool (*orig_GamePresent)(uint8_t *, uint32_t);
-static bool hk_GamePresent(uint8_t *self, uint32_t flags) {
-    IDXGISwapChain *sc = *(IDXGISwapChain **)(self + 0x10);
+static void input_window(IDXGISwapChain *sc) { // the window exists once something is presented; the loader is there first
     DXGI_SWAP_CHAIN_DESC d;
-    if (sc && !orig_WndProc && SUCCEEDED(sc->GetDesc(&d)) && d.OutputWindow) {
-        orig_WndProc = (WNDPROC)GetWindowLongPtrW(d.OutputWindow, GWLP_WNDPROC);
-        SetWindowLongPtrW(d.OutputWindow, GWLP_WNDPROC, (LONG_PTR)hk_WndProc);
-    }
-    if (sc && !(flags & DXGI_PRESENT_TEST)) present(sc);
-    return orig_GamePresent(self, flags);
+    if (orig_WndProc || FAILED(sc->GetDesc(&d)) || !d.OutputWindow) return;
+    orig_WndProc = (WNDPROC)GetWindowLongPtrW(d.OutputWindow, GWLP_WNDPROC);
+    SetWindowLongPtrW(d.OutputWindow, GWLP_WNDPROC, (LONG_PTR)hk_WndProc);
 }
 
 // --- set-up --------------------------------------------------------------------------------------
@@ -238,31 +233,12 @@ static void swap_ptr(void **slot, void *v) {
     VirtualProtect(slot, 8, old, &old);
 }
 
-static bool hook_present() {
-    static const uint8_t code[] = {0x48, 0x8b, 0x4f, 0x10, 0x44, 0x8b, 0xc3, 0x8b, 0x57, 0x30, 0x48, 0x8b, 0x01, 0xff, 0x50, 0x40}; // Present([rdi+10h], [rdi+30h], ebx)
-    void **slot = (void **)RVA(0x1c3fa68);
-    if (*slot != (void *)RVA(0x6a1b80) || memcmp(RVA(0x6a1baf), code, sizeof code)) { logf("menu overlay: the game's Present call is not where it should be"); return false; }
-    orig_GamePresent = (decltype(orig_GamePresent))*slot; // set first: another thread may call straight away
-    swap_ptr(slot, (void *)hk_GamePresent);
-    return true;
-}
-
-bool overlay_install() { // on the mod's own thread
-    static const uint8_t rd[] = {0x80, 0xb9, 0xe4, 0x02, 0x00, 0x00, 0x00, 0x4c, 0x8b, 0xc9};
-    // Championship checks the input function's original bytes and replaces the same import entries without looking
-    // who is there, so it goes first. It is done once that function starts with its jump.
-    wchar_t p[MAX_PATH] = L"";
-    HMODULE other = GetModuleHandleW(L"xinput1_3.dll");
-    if (other) GetModuleFileNameW(other, p, MAX_PATH);
-    if (!_wcsnicmp(p, g_dir, wcslen(g_dir)))
-        for (int i = 0; i < 1000 && *RVA(0x2b0b80) != 0xE9; i++) Sleep(10);
-    Sleep(1000); // the DRM fills the import table about now, too
-    g_can_read = *RVA(0x2b0b80) == 0xE9 || !memcmp(RVA(0x2b0b80), rd, sizeof rd);
-    void **gs = (void **)RVA(0x782a60), **ks = (void **)RVA(0x7827a0);
+bool overlay_install() {
+    g_can_read = code_is(0x2b0b80, "\x80\xb9\xe4\x02\x00\x00\x00\x4c\x8b\xc9", 10);
+    void **gs = (void **)RVA(0x782a60), **ks = (void **)RVA(0x7827a0); // the game's imports, which lead to the loader now
     if (!*gs || !*ks) return false;
-    orig_GetState = (decltype(orig_GetState))*gs;
+    orig_GetState = (decltype(orig_GetState))*gs; // set first: a call may come at once
     orig_KeyState = (decltype(orig_KeyState))*ks;
-    if (!hook_present()) return false;
     swap_ptr(gs, (void *)hk_GetState);
     swap_ptr(ks, (void *)hk_KeyState);
     g_broken = false;

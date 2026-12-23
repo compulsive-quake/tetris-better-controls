@@ -48,7 +48,7 @@ Diagram slots (Expert layout, animation `expertA`): `sysf_btn_l_base_drop02/03` 
 ## Custom profiles
 
 Profile *i* (0-based) is preset 9 + *i*, so at most 7 fit the 4-bit save field. The mod reads
-`tetris_better_profiles.ini` at startup and re-reads it when its timestamp changes (polled every
+`controls.ini` at startup and re-reads it when its timestamp changes (polled every
 second). A new set is built and published by swapping a pointer; old sets are never freed, so the
 game never sees a half-updated profile. On every load, the Options row max (`0x1d2e9c4`) and the
 two picker immediates (`0x2e24f2`, `0x2e24fc`) are set to the last preset index. Diagram labels are
@@ -63,7 +63,7 @@ file and published at once.
 
 | RVA | What |
 |---|---|
-| vtable 0x814df0 | `MydataOptionObj`, the Options screen. Slot 11 (0x814e48) = 0x1e0940, its update `(this, float dt)`, every frame on the game thread: **replaced in the vtable**. While the menu is open the original is not called, so the screen cannot react |
+| vtable 0x814df0 | `MydataOptionObj`, the Options screen. Slot 11 (0x814e48) = 0x1e0940, its update `(this, float dt)`, every frame on the game thread: **hooked**. While the menu is open the original is not called, so the screen cannot react |
 | options +0x510 | the open tab; ours if its vtable is 0x816b00 |
 | options +0x527 | u8: a value was changed. Confirm saves only then, and Back asks first. Set by the game with every change of a row, so set it when writing to a row |
 | options +0x526 | u8: a message box is open *(or similar: the hint is hidden then)* |
@@ -76,18 +76,14 @@ file and published at once.
 
 When presets are moved or deleted, the stored choice (a position) is changed along with them.
 
-Next to the mod loader (or Championship 1.0), both `xinput1_3.dll`: that DLL checks the original bytes of 0x2b0b80 and replaces import entries without calling the
-previous one, so `overlay_install` waits until it is done. 0x461f0 is not needed here.
-
-Drawing happens in the game's own present function, 0x6a1b80 `(renderer, flags)`, swap chain at +0x10: its only pointer, in the
-vtable at 0x1c3fa68, is replaced. The first version replaced `Present` in the swap chain's table, as the mod loader does. With
-both, the game crashed at start with Steam's overlay calling itself until the stack was full.
+The menu needs triggers, single pads and typed text, which the mod loader's `buttons()` does not have. So the mod replaces the
+imports 0x782a60 (XInputGetState) and 0x7827a0 (GetAsyncKeyState) and the window procedure on top of the loader's, and hides the
+input from both while the menu is open. It does not set `wants_input`: the loader would then empty the pads first.
 
 `sh tests/run.sh` drives the menu without the game and writes pictures of its screens to `build/test`.
 
-## Patch
+## Hooks
 
-The row max goes from 17 to 18, so the selector gets value 18 = preset 9, which still fits the save
-format. Preset 9 is then handled by hooks on GetKeyMask, text lookup, the diagram/anim/name/help
-functions (temporarily presenting value 15 = Expert, then relabelling) and skill glyphs.
-The character-select picker's two wrap constants become 9.
+All through the mod loader (`tb->hook`), see `HOOKS` in `src/controls.cpp`. For custom presets the diagram, animation, name and help
+functions are shown value 15 (Expert) for a moment, then relabelled. 0x424180, 0x1e89a0 and 0x05e960 are replaced: the moved
+code would hold rip-relative addresses or jumps, so it is never called.

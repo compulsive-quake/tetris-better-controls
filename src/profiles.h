@@ -1,6 +1,6 @@
 // Custom control profiles and the file they are kept in.
 //
-// Stored as UTF-8 INI in the game folder (PROFILES_FILE_NAME):
+// Stored as UTF-8 INI (controls.ini in the mod's folder):
 //
 //   [profile]
 //   name=X Hard Drop
@@ -16,7 +16,6 @@
 #include <stddef.h>
 #include <wchar.h>
 
-#define PROFILES_FILE_NAME L"tetris_better_profiles.ini"
 #define MAX_PROFILES 7          // presets 9..15: the save data stores the preset in 4 bits
 #define ACTION_COUNT 10
 #define BUTTON_COUNT 12

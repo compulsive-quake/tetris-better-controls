@@ -12,7 +12,6 @@ static ID2D1Factory *g_d2d;
 static IDWriteFactory *g_dw;
 static ID2D1DCRenderTarget *g_rt;
 static ID2D1SolidColorBrush *g_brush;
-static ID2D1BitmapBrush *g_dots;
 static ID2D1StrokeStyle *g_round, *g_dash;
 static IDWriteFontFace *g_face;
 static DWRITE_FONT_METRICS g_fm;
@@ -20,7 +19,6 @@ static HDC g_dc;
 static HBITMAP g_bmp;
 uint8_t *g_px;
 int g_w, g_h;
-static D2D1_MATRIX_3X2_F g_base_m = {{{1, 0, 0, 1, 0, 0}}};
 
 static D2D1_COLOR_F col(uint32_t c) {
     D2D1_COLOR_F f = {(c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, (c >> 24) / 255.f};
@@ -37,22 +35,6 @@ static ID2D1Brush *gradient(float y0, float y1, uint32_t top, uint32_t bottom) {
     c->Release();
     return b;
 }
-static D2D1_MATRIX_3X2_F mul(const D2D1_MATRIX_3X2_F &a, const D2D1_MATRIX_3X2_F &b) {
-    D2D1_MATRIX_3X2_F r;
-    r._11 = a._11 * b._11 + a._12 * b._21; r._12 = a._11 * b._12 + a._12 * b._22;
-    r._21 = a._21 * b._11 + a._22 * b._21; r._22 = a._21 * b._12 + a._22 * b._22;
-    r._31 = a._31 * b._11 + a._32 * b._21 + b._31; r._32 = a._31 * b._12 + a._32 * b._22 + b._32;
-    return r;
-}
-void cv_tilt(float deg, float cx, float cy) {
-    float a = deg * 3.14159265f / 180, c = cosf(a), s = sinf(a);
-    D2D1_MATRIX_3X2_F m;
-    m._11 = c; m._12 = s; m._21 = -s; m._22 = c; m._31 = cx - cx * c + cy * s; m._32 = cy - cx * s - cy * c;
-    m = mul(m, g_base_m);
-    g_rt->SetTransform(&m);
-}
-void cv_level() { g_rt->SetTransform(&g_base_m); }
-
 void cv_clear(uint32_t c) { D2D1_COLOR_F f = col(c); g_rt->Clear(&f); }
 void cv_rect(float x, float y, float w, float h, uint32_t c, float r) {
     D2D1_ROUNDED_RECT q = {{x, y, x + w, y + h}, r, r};
@@ -61,10 +43,6 @@ void cv_rect(float x, float y, float w, float h, uint32_t c, float r) {
 void cv_grad(float x, float y, float w, float h, uint32_t top, uint32_t bottom, float r) {
     D2D1_ROUNDED_RECT q = {{x, y, x + w, y + h}, r, r};
     if (ID2D1Brush *b = gradient(y, y + h, top, bottom)) { g_rt->FillRoundedRectangle(&q, b); b->Release(); }
-}
-void cv_dots(float x, float y, float w, float h, float opacity) {
-    D2D1_RECT_F q = {x, y, x + w, y + h};
-    if (g_dots) { g_dots->SetOpacity(opacity); g_rt->FillRectangle(&q, g_dots); }
 }
 void cv_frame(float x, float y, float w, float h, uint32_t c, float r, float t, bool dashed) {
     D2D1_ROUNDED_RECT q = {{x, y, x + w, y + h}, r, r};
@@ -115,58 +93,6 @@ void cv_path(const char *svg, float x, float y, float k, uint32_t top, uint32_t 
     g->Release();
 }
 
-// --- trophies -------------------------------------------------------------------------------------
-static const char CUP[] = "M25 10 H75 C76 38 68 57 50 59 C32 57 24 38 25 10 Z";
-static const char HANDLES[] = "M27 17 H9 C8 36 18 47 34 48 L31 40 C22 38 17 33 17 25 H27 Z M73 17 H91 C92 36 82 47 66 48 L69 40 C78 38 83 33 83 25 H73 Z";
-static const char STEM[] = "M45 57 H55 L59 72 H41 Z";
-static const char FOOT[] = "M31 71 H69 L74 78 V89 H26 V78 Z";
-static const char STAR[] = "M50 18 L54.5 28 L65 29 L57 36 L59.5 46.5 L50 41 L40.5 46.5 L43 36 L35 29 L45.5 28 Z";
-static const char POOP[] = "M52 7 C54 15 67 18 64 31 C76 33 80 45 73 52 C90 54 95 76 80 85 C62 91 38 91 20 85 C5 76 10 54 27 52 C20 45 25 34 38 33 C33 22 48 19 52 7 Z";
-static const char CROWN[] = "M10 28 L31 47 L50 14 L69 47 L90 28 L81 82 H19 Z";
-
-void cv_sprite(Sprite s, float x, float y, float size, float op) {
-    float k = size / 100;
-    uint32_t a = (uint32_t)(op * 255) << 24, ink = a | 0x8a0039, white = a | 0xffffff;
-    if (s == SPR_POOP) {
-        cv_path(POOP, x, y, k, 0, 0, white, 16); cv_path(POOP, x, y, k, a | 0xd08a4c, a | 0x8d4f22, a | 0x5a2a10, 9);
-        cv_path("M27 57 C40 63 60 63 74 56 M37 37 C46 42 56 41 63 36", x, y, k, 0, 0, a | 0x74401c, 4);
-        for (int i = 0; i < 2; i++) {
-            float ex = x + (38 + i * 24) * k, ey = y + 62 * k;
-            cv_ellipse(ex, ey, 9 * k, 10 * k, white); cv_ellipse(ex + (i ? -2 : 2) * k, ey + 1 * k, 4.5f * k, 5.5f * k, a | 0x2a1208);
-        }
-        cv_path("M42 76 C47 81 53 81 58 76", x, y, k, 0, 0, a | 0x5a2a10, 4);
-        return;
-    }
-    if (s == SPR_SAD) {
-        cv_ellipse(x + 50 * k, y + 50 * k, 48 * k, 48 * k, white); cv_ellipse(x + 50 * k, y + 50 * k, 43 * k, 43 * k, a | 0x7a3c00);
-        cv_path("M50 11.5 C71.3 11.5 88.5 28.7 88.5 50 C88.5 71.3 71.3 88.5 50 88.5 C28.7 88.5 11.5 71.3 11.5 50 C11.5 28.7 28.7 11.5 50 11.5 Z", x, y, k, a | 0xffe95a, a | 0xffab1e, 0, 0);
-        cv_path("M25 35 L39 29 M75 35 L61 29", x, y, k, 0, 0, a | 0x5a2a10, 5);
-        for (int i = 0; i < 2; i++) {
-            cv_ellipse(x + (35 + i * 30) * k, y + 47 * k, 6 * k, 8 * k, a | 0x3c1a08);
-            cv_ellipse(x + (37 + i * 30) * k, y + 44 * k, 2 * k, 2.6f * k, white);
-        }
-        cv_path("M34 74 C41 62 59 62 66 74", x, y, k, 0, 0, a | 0x5a2a10, 5.5f);
-        cv_path("M74 54 C79 62 82 66 81 71 C80 77 69 77 68 71 C67 66 70 62 74 54 Z", x, y, k, a | 0xa8e8ff, a | 0x2f9df0, a | 0x1460a8, 2.5f);
-        return;
-    }
-    if (s == SPR_CROWN) {
-        cv_path(CROWN, x, y, k, 0, 0, white, 19); cv_path(CROWN, x, y, k, a | 0xfff04a, a | 0xff9a00, ink, 9);
-        cv_path("M20 72 H80 L79 80 H21 Z", x, y, k, a | 0xff4d7c, a | 0xe0144e, 0, 0);
-        static const float ball[3][2] = {{10, 26}, {50, 12}, {90, 26}};
-        for (auto &b : ball) { cv_ellipse(x + b[0] * k, y + b[1] * k, 9 * k, 9 * k, ink); cv_ellipse(x + b[0] * k, y + b[1] * k, 5.5f * k, 5.5f * k, a | 0xff5a86); }
-        return;
-    }
-    static const uint32_t top[3] = {0xfff357, 0xffffff, 0xffc99a}, bot[3] = {0xff9a00, 0x94aac8, 0xb95a24}, star[3] = {0xfffbd0, 0xe8f1fb, 0xffe3c6};
-    static const char *const part[4] = {HANDLES, STEM, CUP, FOOT};
-    for (auto p : part) cv_path(p, x, y, k, 0, 0, white, 18);
-    for (auto p : part) cv_path(p, x, y, k, 0, 0, ink, 9);
-    cv_path(HANDLES, x, y, k, a | bot[s], a | bot[s], 0, 0);
-    cv_path(STEM, x, y, k, a | bot[s], a | bot[s], 0, 0);
-    cv_path(CUP, x, y, k, a | top[s], a | bot[s], 0, 0);
-    cv_path(FOOT, x, y, k, a | 0xff6a92, a | 0xc8104a, 0, 0);
-    cv_path(STAR, x, y, k, a | star[s], a | star[s], 0, 0);
-    cv_path("M31 16 C31 32 34 42 40 49", x, y, k, 0, 0, (uint32_t)(op * 200) << 24 | 0xffffff, 4.5f);
-}
 void cv_ellipse(float cx, float cy, float rx, float ry, uint32_t c) {
     D2D1_ELLIPSE e = {{cx, cy}, rx, ry};
     g_rt->FillEllipse(&e, solid(c));
@@ -334,26 +260,6 @@ bool canvas_init() {
     static const float dash[2] = {4, 2.5f};
     sp.startCap = sp.endCap = sp.dashCap = D2D1_CAP_STYLE_FLAT; sp.dashStyle = D2D1_DASH_STYLE_CUSTOM;
     g_d2d->CreateStrokeStyle(&sp, dash, 2, &g_dash);
-    enum { T = 32 }; // halftone tile: two dots on the diagonal, drawn 2x for smooth edges
-    static uint32_t tile[T * T];
-    for (int i = 0; i < T * T; i++) {
-        float d = 99, x = i % T + .5f, y = i / T + .5f;
-        static const float c[5][2] = {{8, 8}, {24, 24}, {8, 40}, {40, 8}, {-8, 24}};
-        for (auto &q : c) { float u = x - q[0], v = y - q[1], e = sqrtf(u * u + v * v); // not hypotf: Zig rounds a constant in it differently per machine, and builds must be identical
-            if (e < d) d = e; }
-        float a = 5.5f - d; a = a < 0 ? 0 : a > 1 ? 1 : a;
-        uint32_t v = (uint32_t)(a * 255);
-        tile[i] = v << 24 | (v * 0xb0 / 255) << 16 | 0 << 8 | v * 0x3c / 255;
-    }
-    D2D1_BITMAP_PROPERTIES bp = {{DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}, 96, 96};
-    D2D1_SIZE_U sz = {T, T};
-    ID2D1Bitmap *bm = nullptr;
-    if (SUCCEEDED(g_rt->CreateBitmap(sz, tile, T * 4, &bp, &bm))) {
-        D2D1_BITMAP_BRUSH_PROPERTIES q = {D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR};
-        D2D1_BRUSH_PROPERTIES o = {1, {{{.5f, 0, 0, .5f, 0, 0}}}};
-        g_rt->CreateBitmapBrush(bm, &q, &o, &g_dots);
-        bm->Release();
-    }
     load_face();
     D2D1_COLOR_F w = {1, 1, 1, 1};
     if (FAILED(g_rt->CreateSolidColorBrush(&w, nullptr, &g_brush))) return false;
@@ -362,9 +268,9 @@ bool canvas_init() {
 }
 void canvas_draw(void (*f)(), float unit_w, float unit_h) {
     D2D1_MATRIX_3X2_F id = {{{1, 0, 0, 1, 0, 0}}};
-    g_base_m = id; g_base_m._11 = g_w / unit_w; g_base_m._22 = g_h / unit_h;
+    D2D1_MATRIX_3X2_F m = {{{g_w / unit_w, 0, 0, g_h / unit_h, 0, 0}}};
     g_rt->BeginDraw();
-    cv_level();
+    g_rt->SetTransform(&m);
     f();
     g_rt->SetTransform(&id);
     g_rt->EndDraw();

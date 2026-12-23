@@ -1,9 +1,10 @@
-<p align="center"><img src="docs/icon.png" width="128" alt="tetris-better-controls icon"></p>
+<p align="center"><img src="mod/icon.png" width="128" alt="tetris-better-controls icon"></p>
 
 # tetris-better-controls
 
 A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
 **Options & Data → Options → Gamepad Controls**, with a menu inside the game to create them.
+It is a mod for the [Tetris Better mod loader](https://github.com/compulsive-quake/tetris-better).
 
 ![The X Hard Drop preset in the game's Gamepad Controls screen](docs/controls.png)
 
@@ -14,7 +15,7 @@ A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
 
 > Worried about bans? See [Will I get banned?](#will-i-get-banned).
 
-Out of the box (no presets file) there is one preset, **X Hard Drop**: the "Normal" layout,
+Out of the box there is one preset, **X Hard Drop**: the "Normal" layout,
 but D-Pad Up/Down do nothing. Hard drop moves to X and soft drop to Y.
 
 | Action | Button |
@@ -37,14 +38,16 @@ Button names are Xbox (XInput) names. X is the left face button.
 
 ## Install
 
-1. Download `dinput8.dll` from the latest
-   [release](https://github.com/compulsive-quake/tetris-better-controls/releases/latest).
-2. Copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`
-   (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
-3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls.
+1. Close the game and install the [mod loader](https://github.com/compulsive-quake/tetris-better).
+2. Download `controls.zip` from the latest
+   [release](https://github.com/compulsive-quake/tetris-better-controls/releases/latest) and unpack it into the
+   `mods` folder of the game, so that you have `mods\controls\controls.dll`
+   (default game folder: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
+3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls. The **Mods** tab of the main
+   menu shows whether the mod is running.
 
-Updating from v1.1.2 or older? Replace `dinput8.dll` and delete `tetris_better_editor.exe`: the menu in the
-game replaces it. Your presets are kept.
+**Updating from 1.x:** delete `dinput8.dll` from the game folder (and `tetris_better_editor.exe`, wherever you put
+it). The mod copies your presets from `tetris_better_profiles.ini` on its first start.
 
 ### Verify the download
 
@@ -53,22 +56,14 @@ on anyone's PC. Each release lists:
 
 - **A build attestation.** It proves the file came from this repo's build. With the
   [GitHub CLI](https://cli.github.com/):
-  `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better-controls`
-  (for v1.1.1 and v1.1.2, use `--owner compulsive-quake` instead of `--repo ...`: they were signed before this repo was renamed; older ones are not signed)
+  `gh attestation verify controls.zip --repo compulsive-quake/tetris-better-controls`
 - **A VirusTotal scan.**
-- **A SHA-256 checksum.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
+- **SHA-256 checksums.** Check yours with `Get-FileHash controls.zip` in PowerShell.
 
-A few antivirus engines may flag `dinput8.dll` with a generic or heuristic name. That is common
-for game mods: it is a DLL that the game loads in place of a Windows one and that changes the
-game's code in memory, which is what some malware does too. The full source is in `src/`, and
-the build is reproducible: building from source gives a file byte-identical to the release.
-
-At the time of v1.1.2, VirusTotal showed `dinput8.dll` flagged by 1 of 70
-engines: Microsoft's `Trojan:Win32/Wacatac.C!ml`. The `!ml` means a machine-learning guess, and
-that name is a well-known false positive for unsigned mod DLLs. Because Microsoft's engine is
-Windows Defender, Defender may quarantine the DLL. If it does, and you trust the build (see the
-attestation check above), restore it under Windows Security → Virus & threat protection →
-Protection history, or build it yourself.
+A few antivirus engines may flag `controls.dll` with a generic or heuristic name, as Microsoft's did with v1.1.2
+(`Trojan:Win32/Wacatac.C!ml`, 1 of 70 engines). That is common for game mods: they change the game's code in memory,
+which is what some malware does too. The full source is in `src/`, and the build is reproducible: building from source
+gives a `controls.dll` identical to the release.
 
 ## Custom presets
 
@@ -89,8 +84,7 @@ The list order is the menu order, and the game remembers a preset by its positio
 presets in the menu, the choice saved in Options moves along; if you delete the preset in use, it becomes
 Normal.
 
-The presets are in `tetris_better_profiles.ini` in the game folder. The file is plain UTF-8 text and can
-also be edited by hand (then a saved choice does not move along):
+The presets are in `mods\controls\controls.ini`. The file is plain UTF-8 text and can also be edited by hand (then a saved choice does not move along):
 
 ```ini
 [profile]
@@ -111,7 +105,7 @@ skill3=RT
 Buttons: `Up Down Left Right A B X Y LB RB LT RT` (Xbox names). D-Pad buttons also respond to the
 left stick, as in the built-in presets.
 
-To uninstall, delete `dinput8.dll` (and `tetris_better_profiles.ini`) from the game folder.
+To uninstall, delete the folder `mods\controls`.
 **Switch to a built-in preset first:** without the mod, a saved custom choice has no bindings, so
 gamepad controls would not respond until you pick a preset again in Options.
 
@@ -126,24 +120,17 @@ version of Puyo Puyo Tetris 2 (the mod targets its current patch, 1.34).
 gh repo clone compulsive-quake/tetris-better-controls    # or git clone
 cd tetris-better-controls
 powershell -ExecutionPolicy Bypass -File setup.ps1   # once: downloads Zig 0.17.1 (checksum-verified) into tools\
-powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll
+powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\controls
 ```
 
-Then copy `build\dinput8.dll` into the game folder as in [Install](#install). The game must be
-closed, because Windows locks the DLL while the game runs.
-
-From Git Bash, `./build.sh` builds (after `setup.ps1`), and `./install.sh` copies the DLL into
-the game folder (`./install.sh uninstall` removes it). Set `PPT2_DIR` if the game is not in the
-default Steam library.
+`build.ps1 -Install` also copies the mod into the game's `mods` folder. The game must be closed. Set `PPT2_DIR` if it is
+not in the default Steam library. `sh tests/run.sh` (Git Bash) tests the build without starting the game.
 
 ## How it works
 
-The game files are not modified. `dinput8.dll` is a proxy that the game loads at startup. It
-forwards DirectInput to the system DLL and patches the game in memory once Steam's DRM has
-decrypted the code. It checks the exact bytes of every patch site first, and if the game version
-differs it patches nothing and logs why.
-
-A log is written to `tetris_better.log` in the game folder.
+The game files are not modified. The mod loader starts the mod once the game is loaded, and the mod changes the game in
+memory. It checks the exact bytes of every place first, and if the game version differs it changes nothing and the
+**Mods** tab says why. Its messages are in `mods\loader.log`.
 
 Supported build: Steam, `patch1_34` (see `image/x64/raw/revision.txt`).
 Reverse-engineering notes are in [NOTES.md](NOTES.md).
@@ -175,7 +162,7 @@ What was checked while building the mod:
 
 **Online play should be safe, but it is your decision.** SEGA runs the online servers and could in
 principle check things that cannot be seen from the game files. If you want zero risk in online
-or ranked play, switch to a built-in preset and remove `dinput8.dll` before playing online, or
+or ranked play, switch to a built-in preset and remove `mods\controls` before playing online, or
 use the mod only offline.
 
 **Disclaimer.** This mod is unofficial and not affiliated with or endorsed by SEGA, Valve or The
