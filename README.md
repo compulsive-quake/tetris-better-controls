@@ -67,18 +67,24 @@ gives a `controls.dll` identical to the release.
 
 ## Custom presets
 
-![Editing a custom preset](docs/menu.png)
-
 In **Options & Data → Options → Gamepad Controls**, choose **Edit Presets**: X on a gamepad, E on the
 keyboard, or click it.
 
-- The list: edit, copy, delete and move presets, or add a new one (it starts from the Normal layout).
-- A preset: its name, its description, and up to two buttons per action. Press the button to use, or pick
-  it. The menu tells you when a button is used for several actions (allowed: the game does this itself in
-  One-Hand).
-- Names can be typed on the keyboard or with a gamepad.
-- Changes to presets are saved at once. To **use** another preset, choose it under Type and Confirm, as
-  usual. If you open the menu from the Type row, the preset you edited is already chosen there.
+![The list of custom presets, with the buttons of the selected one](docs/presets.png)
+
+**The list:** edit, copy, delete and move presets, or add a new one (it starts from the Normal layout).
+
+![Choosing the button for Quick/Hard Drop](docs/button.png)
+
+**Buttons:** each action has up to two. Select one and press the button to use, or pick it. The menu tells you when
+a button is used for several actions (allowed: the game does this itself in One-Hand).
+
+![Typing a preset's name](docs/name.png)
+
+**Name and description:** type them on the keyboard, or with a gamepad on the keys on screen.
+
+**Saving:** changes to presets are saved at once. To **use** another preset, choose it under Type and Confirm, as usual. If
+you open the menu from the Type row, the preset you edited is already chosen there.
 
 The list order is the menu order, and the game remembers a preset by its position. When you move or delete
 presets in the menu, the choice saved in Options moves along; if you delete the preset in use, it becomes
