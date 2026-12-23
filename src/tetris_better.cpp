@@ -1,8 +1,8 @@
 // tetris-better-controls: custom gamepad control presets for Puyo Puyo Tetris 2 (Steam, patch 1.34).
 //
-// Up to 7 custom presets are read from tetris_better_profiles.ini in the game folder (written by
-// tetris_better_editor.exe) and appear after "One-Hand" in Options > Gamepad Controls and in the
-// per-player Controls setting on character select. The file is re-read whenever it changes.
+// Up to 7 custom presets are kept in tetris_better_profiles.ini in the game folder. They appear after
+// "One-Hand" in Options > Gamepad Controls and in the per-player Controls setting on character select.
+// The menu in Options (menu.cpp) edits them; the file is also re-read whenever it changes.
 // Without a file, a single built-in preset "X Hard Drop" is provided.
 //
 // Built as a proxy dinput8.dll placed next to PuyoPuyoTetris2.exe. The exe is protected by
@@ -17,18 +17,18 @@
 #include <stdarg.h>
 #include <string.h>
 #include <wchar.h>
-#include "profiles.h"
+#include "mod.h"
 
 // ---------------------------------------------------------------------------------------------
 // Logging
 // ---------------------------------------------------------------------------------------------
 
 static CRITICAL_SECTION g_log_cs;
-static wchar_t g_dir[MAX_PATH];           // folder of this DLL (= game folder), with trailing '\'
+wchar_t g_dir[MAX_PATH];                  // folder of this DLL (= game folder), with trailing '\'
 static wchar_t g_log_path[MAX_PATH + 32];
 static wchar_t g_profiles_path[MAX_PATH + 32];
 
-static void logf(const char *fmt, ...) {
+void logf(const char *fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
@@ -72,6 +72,7 @@ typedef HRESULT(WINAPI *DllGetClassObject_t)(const void *, const void *, void **
 typedef HRESULT(WINAPI *HresultVoid_t)(void);
 typedef const void *(WINAPI *GetdfDIJoystick_t)(void);
 
+extern "C" {
 HRESULT WINAPI proxy_DirectInput8Create(HINSTANCE inst, DWORD ver, const void *riid, void **out, void *outer) {
     DirectInput8Create_t f = (DirectInput8Create_t)real_proc("DirectInput8Create");
     return f ? f(inst, ver, riid, out, outer) : E_FAIL;
@@ -96,13 +97,13 @@ const void *WINAPI proxy_GetdfDIJoystick(void) {
     GetdfDIJoystick_t f = (GetdfDIJoystick_t)real_proc("GetdfDIJoystick");
     return f ? f() : NULL;
 }
+} // extern "C"
 
 // ---------------------------------------------------------------------------------------------
 // Game addresses (RVAs into PuyoPuyoTetris2.exe, Steam build "patch1_34")
 // ---------------------------------------------------------------------------------------------
 
-static uint8_t *g_base;
-#define RVA(x) (g_base + (x))
+uint8_t *g_base;
 
 enum {
     RVA_GET_KEY_MASK      = 0x0b8850, // u32 (this, preset, action, dirmask): reads rfl key_config
@@ -146,6 +147,8 @@ typedef struct {
 
 static Profiles *volatile g_profiles; // never freed: old sets may still be in use by the game
 static CRITICAL_SECTION g_text_cs;
+static CRITICAL_SECTION g_load_cs;          // the file and what is published from it
+static FILETIME g_stamp;                    // of the file as last read or written
 
 static const Profile *profile_for_preset(const Profiles *ps, int preset) {
     int i = preset - PRESET_COUNT_ORIG;
@@ -244,7 +247,7 @@ static void *make_entry(Profiles *ps, int idx, int which, int lang) {
     if (!e) {
         void *db = *(void **)RVA(RVA_TEXT_DB);
         const char *tmpl_key = which ? "mydata_keyconfig_help00" : "mydata_keyconfig_text00";
-        uint8_t *tmpl = db ? ((TextLookupImpl_t)RVA(RVA_TEXT_LOOKUP_IMPL))(db, tmpl_key, lang) : NULL;
+        uint8_t *tmpl = db ? (uint8_t *)((TextLookupImpl_t)RVA(RVA_TEXT_LOOKUP_IMPL))(db, tmpl_key, lang) : NULL;
         if (tmpl) {
             e = (TextEntry *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *e);
             if (e) {
@@ -317,7 +320,12 @@ static const char *label_for(const Profile *p, uint32_t bit) {
 // Options > Gamepad Controls: draw the Expert layout, then relabel it from the profile.
 static void hk_KcDiagram(void *tab) {
     int preset = tab_preset(tab);
-    if (preset < PRESET_COUNT_ORIG) { orig_KcDiagram(tab); return; }
+    if (preset < PRESET_COUNT_ORIG) {
+        // The game leaves this label alone for Normal and others, where it is always Hold; a custom preset may have changed it.
+        set_text(ui_layer(tab), *(const char **)RVA(RVA_SCENE_CONTROL), "sysf_btn_LR_base_hold01", "keyconfig_hold");
+        orig_KcDiagram(tab);
+        return;
+    }
     const Profile *p = profile_for_preset(g_profiles, preset);
     int *v = row_value(tab), saved = *v;
     *v = p ? LAYOUT_ROW_VALUE : ROW_FIRST_VALUE;
@@ -482,6 +490,20 @@ static void apply_preset_count(int count) {
     }
 }
 
+static int publish(const ProfileSet *set) {
+    Profiles *ps = build_profiles(set);
+    if (!ps) return 0;
+    g_profiles = ps;
+    apply_preset_count(set->count);
+    return 1;
+}
+
+static void file_stamp(FILETIME *ft) {
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    memset(ft, 0, sizeof *ft);
+    if (GetFileAttributesExW(g_profiles_path, GetFileExInfoStandard, &d)) *ft = d.ftLastWriteTime;
+}
+
 // Reads the profiles file (or the built-in default) and publishes it.
 static void load_profiles(void) {
     ProfileSet set;
@@ -497,20 +519,24 @@ static void load_profiles(void) {
     } else {
         logf("loaded %d custom profile(s)", set.count);
     }
-    Profiles *ps = build_profiles(&set);
-    if (!ps) return;
-    g_profiles = ps;
-    apply_preset_count(set.count);
+    publish(&set);
 }
 
-static int file_stamp(FILETIME *ft) {
-    WIN32_FILE_ATTRIBUTE_DATA d;
-    if (!GetFileAttributesExW(g_profiles_path, GetFileExInfoStandard, &d)) {
-        memset(ft, 0, sizeof *ft);
-        return 0;
-    }
-    *ft = d.ftLastWriteTime;
-    return 1;
+void profiles_current(ProfileSet *out) {
+    EnterCriticalSection(&g_load_cs);
+    if (g_profiles) *out = g_profiles->set;
+    else memset(out, 0, sizeof *out);
+    LeaveCriticalSection(&g_load_cs);
+}
+
+int profiles_commit(const ProfileSet *set) {
+    EnterCriticalSection(&g_load_cs);
+    int ok = profiles_save_file(g_profiles_path, set);
+    if (ok) file_stamp(&g_stamp); // our own change: nothing to re-read
+    else logf("could not write %ls (error %lu)", PROFILES_FILE_NAME, GetLastError());
+    publish(set);
+    LeaveCriticalSection(&g_load_cs);
+    return ok;
 }
 
 static DWORD WINAPI patch_thread(void *arg) {
@@ -536,8 +562,7 @@ static DWORD WINAPI patch_thread(void *arg) {
         return 0;
     }
 
-    FILETIME stamp;
-    file_stamp(&stamp);
+    file_stamp(&g_stamp);
     load_profiles();
 
     for (size_t i = 0; i < sizeof g_hooks / sizeof g_hooks[0]; i++) {
@@ -548,25 +573,30 @@ static DWORD WINAPI patch_thread(void *arg) {
     }
     logf("installed (%u ms after load)", (unsigned)(GetTickCount() - start));
 
-    // Pick up edits from the profile editor while the game runs.
+    if (!menu_install()) logf("the preset menu is not available; the presets themselves work");
+
+    // Pick up edits made to the file by hand while the game runs.
     for (;;) {
         Sleep(1000);
         FILETIME now;
+        EnterCriticalSection(&g_load_cs);
         file_stamp(&now);
-        if (CompareFileTime(&now, &stamp) != 0) {
-            stamp = now;
+        if (CompareFileTime(&now, &g_stamp) != 0) {
+            g_stamp = now;
             Sleep(100); // let the writer finish
             load_profiles();
         }
+        LeaveCriticalSection(&g_load_cs);
     }
 }
 
-BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
+extern "C" BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved) {
     (void)reserved;
     if (reason == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(inst);
         InitializeCriticalSection(&g_log_cs);
         InitializeCriticalSection(&g_text_cs);
+        InitializeCriticalSection(&g_load_cs);
         g_base = (uint8_t *)GetModuleHandleW(NULL);
         DWORD n = GetModuleFileNameW(inst, g_dir, MAX_PATH);
         wchar_t *slash = (n && n < MAX_PATH) ? wcsrchr(g_dir, L'\\') : NULL;

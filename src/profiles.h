@@ -1,4 +1,4 @@
-// Custom control profiles: shared by the mod (dinput8.dll) and the editor.
+// Custom control profiles and the file they are kept in.
 //
 // Stored as UTF-8 INI in the game folder (PROFILES_FILE_NAME):
 //
@@ -39,7 +39,7 @@ enum {
 
 typedef struct {
     const char *ini;        // name in the INI file
-    const wchar_t *label;   // name shown in the editor
+    const wchar_t *label;   // name shown in the menu
     uint32_t bit;
 } ButtonInfo;
 

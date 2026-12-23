@@ -3,18 +3,18 @@
 # tetris-better-controls
 
 A Puyo Puyo Tetris 2 (Steam) mod that adds **custom gamepad presets** to
-**Options & Data → Options → Gamepad Controls**, with an editor to create them.
+**Options & Data → Options → Gamepad Controls**, with a menu inside the game to create them.
 
 ![The X Hard Drop preset in the game's Gamepad Controls screen](docs/controls.png)
 
 - Up to 7 custom presets after "One-Hand", each with its own name, help text and controller diagram
 - Any of the 12 buttons for any action, up to two buttons per action (the game's limit)
-- Edits apply while the game runs: open Controls again to see them
+- Create and edit them right there, in the style of the game's own menus
 - Each player can pick a custom preset on character select in local multiplayer
 
 > Worried about bans? See [Will I get banned?](#will-i-get-banned).
 
-Out of the box (no profiles file) there is one preset, **X Hard Drop**: the "Normal" layout,
+Out of the box (no presets file) there is one preset, **X Hard Drop**: the "Normal" layout,
 but D-Pad Up/Down do nothing. Hard drop moves to X and soft drop to Y.
 
 | Action | Button |
@@ -37,57 +37,60 @@ Button names are Xbox (XInput) names. X is the left face button.
 
 ## Install
 
-1. Download `dinput8.dll` and `tetris_better_editor.exe` from the latest
+1. Download `dinput8.dll` from the latest
    [release](https://github.com/compulsive-quake/tetris-better-controls/releases/latest).
 2. Copy `dinput8.dll` next to `PuyoPuyoTetris2.exe`
    (default: `C:\Program Files (x86)\Steam\steamapps\common\PuyoPuyoTetris2`).
 3. Start the game and pick a preset in Options & Data → Options → Gamepad Controls.
 
-The editor is not code-signed, so Windows SmartScreen may say "Windows protected your PC" the
-first time you run it. Choose **More info → Run anyway**, or build it yourself (below).
+Updating from v1.1.2 or older? Replace `dinput8.dll` and delete `tetris_better_editor.exe`: the menu in the
+game replaces it. Your presets are kept.
 
 ### Verify the download
 
 Releases are built by [GitHub Actions](.github/workflows/build.yml) from the tagged source, not
 on anyone's PC. Each release lists:
 
-- **Build attestations.** They prove a file came from this repo's build. With the
+- **A build attestation.** It proves the file came from this repo's build. With the
   [GitHub CLI](https://cli.github.com/):
   `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better-controls`
   (for v1.1.1 and v1.1.2, use `--owner compulsive-quake` instead of `--repo ...`: they were signed before this repo was renamed; older ones are not signed)
-- **VirusTotal scans** of both files.
-- **SHA-256 checksums.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
+- **A VirusTotal scan.**
+- **A SHA-256 checksum.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
 
 A few antivirus engines may flag `dinput8.dll` with a generic or heuristic name. That is common
 for game mods: it is a DLL that the game loads in place of a Windows one and that changes the
 game's code in memory, which is what some malware does too. The full source is in `src/`, and
-the build is reproducible: building from source gives byte-identical files to the release.
+the build is reproducible: building from source gives a file byte-identical to the release.
 
-At the time of v1.1.2, VirusTotal shows the editor clean and `dinput8.dll` flagged by 1 of 70
+At the time of v1.1.2, VirusTotal showed `dinput8.dll` flagged by 1 of 70
 engines: Microsoft's `Trojan:Win32/Wacatac.C!ml`. The `!ml` means a machine-learning guess, and
 that name is a well-known false positive for unsigned mod DLLs. Because Microsoft's engine is
 Windows Defender, Defender may quarantine the DLL. If it does, and you trust the build (see the
 attestation check above), restore it under Windows Security → Virus & threat protection →
 Protection history, or build it yourself.
 
-## Custom profiles
+## Custom presets
 
-![tetris-better-controls profile editor](docs/editor.png)
+![Editing a custom preset](docs/menu.png)
 
-Run `tetris_better_editor.exe` (it can live anywhere). It finds the game through Steam, or use
-**Browse...** to point it at the game folder.
+In **Options & Data → Options → Gamepad Controls**, choose **Edit Presets**: X on a gamepad, E on the
+keyboard, or click it.
 
-- **New** starts from the Normal layout; **Duplicate** copies the selected profile.
-- Pick up to two buttons per action. The status line warns about buttons used for several actions
-  (allowed: the game does this itself in One-Hand).
-- **Save** writes `tetris_better_profiles.ini` to the game folder. If the game is running, open
-  Options → Gamepad Controls again to see the changes.
+- The list: edit, copy, delete and move presets, or add a new one (it starts from the Normal layout).
+- A preset: its name, its description, and up to two buttons per action. Press the button to use, or pick
+  it. The menu tells you when a button is used for several actions (allowed: the game does this itself in
+  One-Hand).
+- Names can be typed on the keyboard or with a gamepad.
+- Changes to presets are saved at once. To **use** another preset, choose it under Type and Confirm, as
+  usual. If you open the menu from the Type row, the preset you edited is already chosen there.
 
-The list order is the menu order, and the game remembers a preset by its position. Moving or
-deleting profiles therefore changes which profile a saved choice points to. A choice pointing past
-the last profile falls back to Normal.
+The list order is the menu order, and the game remembers a preset by its position. When you move or delete
+presets in the menu, the choice saved in Options moves along; if you delete the preset in use, it becomes
+Normal.
 
-The file is plain UTF-8 text and can also be edited by hand:
+The presets are in `tetris_better_profiles.ini` in the game folder. The file is plain UTF-8 text and can
+also be edited by hand (then a saved choice does not move along):
 
 ```ini
 [profile]
@@ -116,14 +119,14 @@ gamepad controls would not respond until you pick a preset again in Options.
 
 Requirements: 64-bit Windows 10/11, [Git](https://git-scm.com/) (or the GitHub CLI), and internet
 access for the one-time setup. No Visual Studio, Python or other tools are needed: `setup.ps1`
-fetches a self-contained Zig C compiler into `tools\`. To run the result you need the Steam
+fetches the self-contained Zig C/C++ compiler into `tools\`. To run the result you need the Steam
 version of Puyo Puyo Tetris 2 (the mod targets its current patch, 1.34).
 
 ```powershell
 gh repo clone compulsive-quake/tetris-better-controls    # or git clone
 cd tetris-better-controls
 powershell -ExecutionPolicy Bypass -File setup.ps1   # once: downloads Zig 0.17.1 (checksum-verified) into tools\
-powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll, build\tetris_better_editor.exe
+powershell -ExecutionPolicy Bypass -File build.ps1   # -> build\dinput8.dll
 ```
 
 Then copy `build\dinput8.dll` into the game folder as in [Install](#install). The game must be

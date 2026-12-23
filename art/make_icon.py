@@ -1,12 +1,12 @@
-"""Draws src/editor.ico: a T tetromino with a gamepad in front of it.
+"""Draws docs/icon.png: a T tetromino with a gamepad in front of it.
 
     re/.venv/Scripts/python art/make_icon.py   (needs Pillow)
 """
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 
-N = 1024  # drawing size; scaled down for each icon size
-OUT = Path(__file__).resolve().parent.parent / "src" / "editor.ico"
+N = 1024  # drawing size; scaled down at the end
+OUT = Path(__file__).resolve().parent.parent / "docs" / "icon.png"
 
 
 def block(d, x, y, s, base, light, dark):
@@ -67,10 +67,7 @@ def main():
     shadow = Image.new("RGBA", (N, N), (0, 0, 0, 0))
     shadow.paste((0, 0, 0, 150), (0, 24), outline.filter(ImageFilter.GaussianBlur(18)))
     art = Image.alpha_composite(Image.alpha_composite(t, shadow), pad)
-    sizes = [256, 128, 64, 48, 32, 24, 16]
-    imgs = [art.resize((s, s), Image.LANCZOS) for s in sizes]
-    imgs[0].save(OUT, sizes=[(s, s) for s in sizes], append_images=imgs[1:])
-    art.resize((256, 256), Image.LANCZOS).save(OUT.parent.parent / "docs" / "icon.png")
+    art.resize((256, 256), Image.LANCZOS).save(OUT)
     print("wrote", OUT)
 
 

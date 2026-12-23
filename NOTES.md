@@ -55,6 +55,36 @@ two picker immediates (`0x2e24f2`, `0x2e24fc`) are set to the last preset index.
 derived from each profile's bindings on the Expert layout. Skill glyph ids: ← 0, → 1, ↓ 2, ↑ 3
 (guessed), B 4, A 5, X 6, Y 7, LB 8 (guessed), RB 9, LT 10, RT 11.
 
+## The preset menu (`src/menu.cpp`, `src/overlay.cpp`)
+
+Options > Gamepad Controls offers "Edit Presets" (X, or E on the keyboard; Y is the game's own Reset there). The menu is drawn over the game's two
+panels with the canvas from the Championship mod (`src/canvas.cpp`), in the purple of the Options area. Every change is written to the ini
+file and published at once.
+
+| RVA | What |
+|---|---|
+| vtable 0x814df0 | `MydataOptionObj`, the Options screen. Slot 11 (0x814e48) = 0x1e0940, its update `(this, float dt)`, every frame on the game thread: **replaced in the vtable**. While the menu is open the original is not called, so the screen cannot react |
+| options +0x510 | the open tab; ours if its vtable is 0x816b00 |
+| options +0x527 | u8: a value was changed. Confirm saves only then, and Back asks first. Set by the game with every change of a row, so set it when writing to a row |
+| options +0x526 | u8: a message box is open *(or similar: the hint is hidden then)* |
+| tab +0x136 | u8: the tab has the cursor (set by its slot 5, cleared by slot 6) |
+| tab +0x20 | its option rows, 0x20 bytes each: +0x10 min, +0x14 max, +0x18 value. Copied from 0x1d2e9b0 when the tab opens, so a changed number of presets must be written here, too |
+| 0x1ead90 (tab) | shows name, help and diagram of the value |
+| 0x1e90f0 (tab) | stores the value: bits 13..16 of the u32 at 0x1d81b70 |
+
+`sysf_btn_LR_base_hold01` is always Hold in the game's presets, so for some (Normal) the game does not write it: `hk_KcDiagram` resets it.
+
+When presets are moved or deleted, the stored choice (a position) is changed along with them.
+
+Next to the mod loader (or Championship 1.0), both `xinput1_3.dll`: that DLL checks the original bytes of 0x2b0b80 and replaces import entries without calling the
+previous one, so `overlay_install` waits until it is done. 0x461f0 is not needed here.
+
+Drawing happens in the game's own present function, 0x6a1b80 `(renderer, flags)`, swap chain at +0x10: its only pointer, in the
+vtable at 0x1c3fa68, is replaced. The first version replaced `Present` in the swap chain's table, as the mod loader does. With
+both, the game crashed at start with Steam's overlay calling itself until the stack was full.
+
+`sh tests/run.sh` drives the menu without the game and writes pictures of its screens to `build/test`.
+
 ## Patch
 
 The row max goes from 17 to 18, so the selector gets value 18 = preset 9, which still fits the save
