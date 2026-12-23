@@ -54,7 +54,7 @@ on anyone's PC. Each release lists:
 - **Build attestations.** They prove a file came from this repo's build. With the
   [GitHub CLI](https://cli.github.com/):
   `gh attestation verify dinput8.dll --repo compulsive-quake/tetris-better-controls`
-  (for v1.1.2 and earlier, use `--repo compulsive-quake/tetris-better`: they were signed before this repo was renamed)
+  (for v1.1.1 and v1.1.2, use `--owner compulsive-quake` instead of `--repo ...`: they were signed before this repo was renamed; older ones are not signed)
 - **VirusTotal scans** of both files.
 - **SHA-256 checksums.** Check yours with `Get-FileHash dinput8.dll` in PowerShell.
 
